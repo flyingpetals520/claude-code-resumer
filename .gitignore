@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Runtime data — never commit transcripts, indexes or deleted sessions
+data/
+trash/
+*.log
+
+# Tooling / OS noise
+.playwright-mcp/
+.DS_Store
+Thumbs.db
+
+# Internal design-process docs
+docs/superpowers/

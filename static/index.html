@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Claude Sessions</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><polygon points="8 5 19 12 8 19 8 5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 21 6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></symbol>
+    <symbol id="i-message" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><polyline points="4 12 10 18 20 6"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l9 17H3z"/><line x1="12" y1="9" x2="12" y2="14"/><circle cx="12" cy="17" r="0.5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16"/><circle cx="12" cy="8" r="0.5"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">C</span>
+      <div class="brand-text">
+        <span class="brand-title">Claude Sessions</span>
+        <span class="brand-sub">本地会话浏览器</span>
+      </div>
+    </div>
+
+    <div class="search-wrap">
+      <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="search" type="search" placeholder="搜索所有会话内容…"
+             autocomplete="off" spellcheck="false" aria-label="搜索所有会话内容">
+      <kbd class="kbd">Ctrl K</kbd>
+    </div>
+
+    <button id="refresh" class="btn btn-ghost" title="重新扫描会话文件">
+      <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>
+      <span class="btn-label">刷新</span>
+    </button>
+  </header>
+
+  <div id="indexbar" class="indexbar" hidden>
+    <div class="indexbar-track"><div id="indexbar-fill" class="indexbar-fill"></div></div>
+    <span id="indexbar-text" class="indexbar-text">正在索引…</span>
+  </div>
+
+  <div id="offline" class="offline-banner" hidden>
+    <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
+    <span class="offline-text">
+      无法连接到本地服务。请双击项目里的 <code>start.bat</code> 重新启动；服务恢复后会自动刷新。
+    </span>
+    <button id="retry" class="btn btn-ghost btn-sm" type="button">立即重试</button>
+  </div>
+
+  <main class="layout">
+    <aside class="sidebar" aria-label="文件夹列表">
+      <button id="all-folders" class="folder-item active" type="button">
+        <svg class="icon" aria-hidden="true"><use href="#i-message"/></svg>
+        <span class="folder-name">全部会话</span>
+        <span id="all-count" class="folder-count">0</span>
+      </button>
+
+      <div class="sidebar-label">文件夹</div>
+      <div id="folder-list" class="folder-list"></div>
+
+      <div id="stats" class="stats"></div>
+    </aside>
+
+    <section class="content" aria-label="会话列表">
+      <div id="content-head" class="content-head"></div>
+      <div id="session-list" class="session-list"></div>
+    </section>
+  </main>
+
+  <div id="backdrop" class="backdrop" hidden></div>
+
+  <aside id="drawer" class="drawer" aria-label="会话预览" hidden>
+    <div class="drawer-head" id="drawer-head"></div>
+    <div class="drawer-body" id="drawer-body"></div>
+    <div class="drawer-foot" id="drawer-foot"></div>
+  </aside>
+
+  <div id="modal-root"></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
