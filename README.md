@@ -15,10 +15,11 @@ Claude Code 把每个会话存成 `~/.claude/projects/<编码目录>/<sessionId>
 ## 功能
 
 - **层级文件树**：按真实路径（`C:\`、`D:\`…）展开，会话作为叶子节点挂在所属文件夹下；点击文件夹筛选整个子树，点击会话直接打开预览，折叠状态自动记忆。
+- **双 cwd 显示**：同时显示会话的「启动目录」和「最后 cwd」；树按启动目录分组，Resume 也回到启动目录，模型中途切换目录不会再找错位置。
 - **一眼辨认**：AI 自动标题（✨）、首条提问、更新时间、消息数、文件大小、模型、是否含图、空会话标记。
 - **中文全文搜索**：SQLite FTS5 trigram + 短词 LIKE 回退；命中片段高亮，点击直接定位到该条消息。
 - **会话预览**：分页浏览 user / assistant 消息；thinking、工具调用、工具结果默认折叠；图片内联显示。
-- **一键 Resume**：Windows 下优先在 Windows Terminal 新窗口执行 `claude --resume <id>`，没有则退回 `cmd`，再失败自动复制命令。
+- **一键 Resume（全允许）**：Windows 下优先在 Windows Terminal 新窗口执行 `claude --resume <id> --dangerously-skip-permissions`，没有则退回 `cmd`，再失败自动复制命令。
 - **安全删除**：会话文件移动到工具目录下的 `trash/`，可手动恢复，不做不可逆删除。
 - **增量索引**：只在文件 `mtime/size` 变化时重新解析；首次扫描数秒，之后秒开。
 - **断线恢复**：服务重启后，已打开的页面会自动重连并刷新。
@@ -62,8 +63,8 @@ python3 server.py
 | 左侧树 | 点击文件夹筛选其整个子树；点击会话叶子直接打开预览；箭头折叠/展开 |
 | 搜索 | 顶部搜索框（`Ctrl+K` / `Cmd+K`）搜索所有会话正文；1–2 个字也支持 |
 | 预览 | 消息分页加载；thinking 和工具调用可展开；图片点击可新窗口查看 |
-| Resume | 在正确目录打开终端并执行 `claude --resume <id>` |
-| 复制 | 复制 `cd /d "<目录>" && claude --resume <id>` 命令 |
+| Resume | 在正确目录打开终端并执行 `claude --resume <id> --dangerously-skip-permissions` |
+| 复制 | 复制 `cd /d "<目录>" && claude --resume <id> --dangerously-skip-permissions` 命令 |
 | 刷新 | 增量扫描新会话和新增消息 |
 | 删除 | 二次确认后移动到 `trash/`，可手动移回恢复 |
 
@@ -91,6 +92,7 @@ python server.py [--port 8765] [--no-browser]
 - **不提交数据**：`data/`（索引）、`trash/`（删除的会话）、`*.log` 都在 `.gitignore` 中；仓库本身不含任何会话内容。
 - **删除可恢复**：删除只是把文件移动到 `trash/`。
 - **CSRF 防护**：拒绝来自其他 Origin 的写操作。
+- **Resume 默认全允许**：会带 `--dangerously-skip-permissions`，跳过 Claude Code 的工具权限确认。只在你信任的会话和目录上使用。
 
 ## 工作原理
 
@@ -110,7 +112,7 @@ python server.py [--port 8765] [--no-browser]
     浏览器单页界面（原生 HTML/CSS/JS，无构建步骤）
 ```
 
-- 文件夹路径来自会话内的 `cwd` 字段，缺失时用 `history.jsonl` 按 `sessionId` 反查。
+- 文件夹路径来自会话内的 `cwd` 字段：第一条 cwd 作为「启动目录」（树分组与 Resume 使用），最后一条 cwd 单独保存用于展示；缺失时用 `history.jsonl` 按 `sessionId` 反查。
 - 标题优先取 Claude Code 写入的 `ai-title`，没有则取首条真人提问。
 - Resume 启动终端前会剔除继承自父 Claude 会话的 `CLAUDE_CODE_CHILD_SESSION` 等标记，避免新会话被当成嵌套会话而关闭转录保存。
 

@@ -384,13 +384,34 @@ function buildFolderTree(folders) {
   return rootList;
 }
 
+function sessionPathInfo(session, folder) {
+  const initial = session.cwdInitial || session.cwd || (folder && folder.path) || "";
+  const last = session.cwdLast || initial;
+  return {
+    initial,
+    last,
+    changed: Boolean(initial && last && initial !== last),
+  };
+}
+
+function pathLine(label, value) {
+  const text = value || "路径未知";
+  return h("div", { class: "path-line" },
+    h("span", { class: "path-tag", text: label }),
+    h("span", { class: "path-value", text, title: text }),
+  );
+}
+
 function sessionLeaf(session, folder, depth) {
   const current = Boolean(state.preview && state.preview.sessionId === session.id);
+  const paths = sessionPathInfo(session, folder);
+  const title = `${session.title}\n启动: ${paths.initial || "路径未知"}`
+    + (paths.changed ? `\n最后 cwd: ${paths.last}` : "");
   return h("button", {
     class: "session-leaf" + (current ? " current" : ""),
     type: "button",
     style: `--depth:${depth}`,
-    title: `${session.title}\n${folder.path}`,
+    title,
     onclick: () => openPreview(session.id),
   },
     icon("message"),
@@ -554,6 +575,7 @@ function sessionCard(session, folder) {
     ?? (session.userMsgs + session.assistantMsgs);
   const prompt = session.firstPrompt
     || (session.isEmpty ? "（该会话没有消息内容）" : "（没有记录到首条提问）");
+  const paths = sessionPathInfo(session, folder);
 
   const badges = h("div", { class: "badges" },
     h("span", {
@@ -566,6 +588,7 @@ function sessionCard(session, folder) {
     session.model ? h("span", { class: "badge badge-accent", text: shortModel(session.model) }) : null,
     session.hasImages ? h("span", { class: "badge", text: "含图片" }) : null,
     session.isEmpty ? h("span", { class: "badge badge-warn", text: "空会话" }) : null,
+    paths.changed ? h("span", { class: "badge badge-warn", text: "目录已切换" }) : null,
   );
 
   return h("article", { class: "card" + (session.isEmpty ? " is-empty" : "") },
@@ -579,6 +602,10 @@ function sessionCard(session, folder) {
         text: prompt,
         title: prompt,
       }),
+      h("div", { class: "card-paths" },
+        pathLine("启动", paths.initial),
+        paths.changed ? pathLine("最后 cwd", paths.last) : null,
+      ),
       badges,
     ),
     h("div", { class: "card-actions" },
@@ -588,12 +615,12 @@ function sessionCard(session, folder) {
       }, "预览"),
       h("button", {
         class: "btn btn-primary", type: "button",
-        title: "在新终端中运行 claude --resume",
+        title: "在新终端中运行 claude --resume … --dangerously-skip-permissions（全允许）",
         onclick: (event) => resumeSession(session, event.currentTarget),
       }, icon("play"), "Resume"),
       h("button", {
         class: "btn btn-ghost", type: "button", title: "复制 resume 命令",
-        onclick: () => copyResume(session, folder.path),
+        onclick: () => copyResume(session, paths.initial),
       }, icon("copy"), "复制"),
       h("button", {
         class: "btn btn-danger-ghost", type: "button", title: "删除会话",
@@ -662,11 +689,16 @@ function renderSearchResults() {
   }
 
   for (const result of data.results) {
+    const initialCwd = result.cwdInitial || result.cwd || result.projectDir;
+    const lastCwd = result.cwdLast || initialCwd;
     const card = h("article", { class: "search-result" });
     card.append(h("div", { class: "search-result-head" },
       h("div", { class: "search-result-info" },
         h("h3", { class: "search-result-title", text: result.title }),
-        h("div", { class: "search-result-path", text: result.cwd || result.projectDir }),
+        h("div", { class: "search-result-path", text: initialCwd }),
+        lastCwd !== initialCwd
+          ? h("div", { class: "search-result-path2", text: `最后 cwd：${lastCwd}` })
+          : null,
       ),
       h("span", { class: "search-result-count", text: `${result.matchCount} 处命中` }),
     ));
@@ -744,6 +776,7 @@ function renderDrawer() {
   const preview = state.preview;
   if (!preview || !preview.session) return;
   const session = preview.session;
+  const paths = sessionPathInfo(session, null);
 
   els.drawerHead.replaceChildren(
     h("div", { class: "drawer-title-row" },
@@ -753,18 +786,27 @@ function renderDrawer() {
         onclick: closeDrawer,
       }, icon("close")),
     ),
+    h("div", { class: "drawer-paths" },
+      pathLine("启动目录", paths.initial),
+      paths.changed ? pathLine("最后 cwd", paths.last) : null,
+    ),
     h("div", {
       class: "drawer-meta",
-      text: `${session.cwd || "路径未知"} · ${preview.total} 条消息 · ${formatSize(session.size)}`,
+      text: `${preview.total} 条消息 · ${formatSize(session.size)}`,
+    }),
+    h("div", {
+      class: "drawer-note",
+      text: "Resume 使用 --dangerously-skip-permissions（全允许模式）",
     }),
     h("div", { class: "drawer-actions" },
       h("button", {
         class: "btn btn-primary", type: "button",
+        title: "以全允许模式 Resume",
         onclick: (event) => resumeSession(session, event.currentTarget),
       }, icon("play"), "Resume"),
       h("button", {
         class: "btn btn-ghost", type: "button",
-        onclick: () => copyResume(session, session.cwd || ""),
+        onclick: () => copyResume(session, paths.initial),
       }, icon("copy"), "复制命令"),
     ),
   );
@@ -898,7 +940,7 @@ async function resumeSession(session, button) {
 }
 
 async function copyResume(session, cwd) {
-  const command = `cd /d "${cwd || ""}" && claude --resume ${session.id}`;
+  const command = `cd /d "${cwd || ""}" && claude --resume ${session.id} --dangerously-skip-permissions`;
   const ok = await copyText(command);
   toast(ok ? `已复制：${command}` : "复制失败", ok ? "success" : "error");
 }

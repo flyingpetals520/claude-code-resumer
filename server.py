@@ -65,7 +65,8 @@ def build_launch_env(environ=None) -> dict:
 
 def build_resume_command(cwd: str, session_id: str) -> str:
     prefix = "cd /d " if os.name == "nt" else "cd "
-    return f'{prefix}"{cwd}" && claude --resume {session_id}'
+    return (f'{prefix}"{cwd}" && claude --resume {session_id} '
+            f'--dangerously-skip-permissions')
 
 
 def launch_resume_terminal(cwd: str, session_id: str) -> tuple[str, str]:
@@ -82,7 +83,7 @@ def launch_resume_terminal(cwd: str, session_id: str) -> tuple[str, str]:
     try:
         subprocess.Popen(
             ["wt.exe", "-d", cwd, "cmd", "/k",
-             f"claude --resume {session_id}"],
+             f"claude --resume {session_id} --dangerously-skip-permissions"],
             creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
             close_fds=True,
             env=launch_env,
@@ -355,7 +356,8 @@ class RequestHandler(BaseHTTPRequestHandler):
 
         def lookup(db):
             return db.execute(
-                "SELECT cwd, project_dir FROM sessions WHERE session_id=?",
+                "SELECT cwd_initial, cwd_last, project_dir FROM sessions "
+                "WHERE session_id=?",
                 (session_id,),
             ).fetchone()
 
@@ -364,7 +366,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             self._error(404, "会话不存在")
             return
 
-        cwd = row["cwd"] or row["project_dir"]
+        cwd = row["cwd_initial"] or row["cwd_last"] or row["project_dir"]
         command = build_resume_command(cwd, session_id)
 
         if payload.get("dryRun"):
