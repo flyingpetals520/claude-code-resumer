@@ -47,7 +47,7 @@ class ApiTestCase(unittest.TestCase):
                 ]},
             },
             {
-                "type": "assistant", "sessionId": SESSION_ID, "cwd": "F:\\demo",
+                "type": "assistant", "sessionId": SESSION_ID, "cwd": "F:\\demo\\sub",
                 "timestamp": "2026-11-20T10:00:05.000Z", "isMeta": False,
                 "message": {"role": "assistant", "model": "claude-test",
                             "content": [{"type": "text", "text": "好的，字体已安装"}]},
@@ -101,6 +101,8 @@ class TreeApiTests(ApiTestCase):
         session = tree["folders"][0]["sessions"][0]
         self.assertEqual(session["id"], SESSION_ID)
         self.assertEqual(session["title"], "测试会话")
+        self.assertEqual(session["cwdInitial"], "F:\\demo")
+        self.assertEqual(session["cwdLast"], "F:\\demo\\sub")
 
     def test_unknown_session_returns_404(self):
         with self.assertRaises(urllib.error.HTTPError) as ctx:
@@ -140,7 +142,10 @@ class ActionApiTests(ApiTestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["method"], "dry-run")
         self.assertIn("claude --resume " + SESSION_ID, result["command"])
-        self.assertIn("F:\\demo", result["command"])
+        self.assertIn("--dangerously-skip-permissions", result["command"])
+        # Resume must use the initial cwd, not the model's later cwd.
+        self.assertIn('"F:\\demo"', result["command"])
+        self.assertNotIn('"F:\\demo\\sub"', result["command"])
 
     def test_resume_unknown_session_returns_404(self):
         with self.assertRaises(urllib.error.HTTPError) as ctx:
@@ -183,6 +188,7 @@ class LaunchTerminalTests(unittest.TestCase):
             method, command = server.launch_resume_terminal("/home/me/project", "sid-123")
         self.assertEqual(method, "copy")
         self.assertIn("claude --resume sid-123", command)
+        self.assertIn("--dangerously-skip-permissions", command)
         self.assertFalse(command.startswith("cd /d"))
         popen.assert_not_called()
 
@@ -195,6 +201,7 @@ class LaunchTerminalTests(unittest.TestCase):
         args, kwargs = popen.call_args
         self.assertEqual(args[0][0], "wt.exe")
         self.assertIn("sid-123", " ".join(args[0]))
+        self.assertIn("--dangerously-skip-permissions", " ".join(args[0]))
         self.assertNotIn("CLAUDE_CODE_CHILD_SESSION", kwargs["env"])
 
     def test_windows_falls_back_to_cmd_when_wt_missing(self):
@@ -214,6 +221,7 @@ class LaunchTerminalTests(unittest.TestCase):
         self.assertEqual(method, "cmd")
         self.assertEqual(len(calls), 2)
         self.assertIn("claude --resume sid-123", command)
+        self.assertIn("--dangerously-skip-permissions", command)
 
 
 class LaunchEnvTests(unittest.TestCase):

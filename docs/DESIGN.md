@@ -62,7 +62,8 @@ Claude Code 的会话以 JSONL 形式保存在 `~/.claude/projects/<encoded-fold
 CREATE TABLE sessions(
   session_id      TEXT PRIMARY KEY,
   project_dir     TEXT NOT NULL,      -- 编码后的目录名
-  cwd             TEXT,               -- 真实路径
+  cwd_initial     TEXT,               -- 第一条 cwd：树分组与 Resume 使用
+  cwd_last        TEXT,               -- 最后一条 cwd：模型中途切换后的目录
   title           TEXT NOT NULL,
   title_source    TEXT NOT NULL,      -- 'ai' | 'first_prompt' | 'fallback'
   first_prompt    TEXT,
@@ -116,7 +117,7 @@ CREATE VIRTUAL TABLE messages_fts USING fts5(
 
 ## 元数据推导
 
-- **cwd**：取该会话最后一条带 `cwd` 的记录；缺失时用 `history.jsonl` 按 `sessionId` 反查；仍缺失则 `NULL`，前端显示「路径未知」。
+- **cwd_initial / cwd_last**：分别取该会话第一条和最后一条带 `cwd` 的记录。`cwd_initial` 是会话启动目录，也是 `claude --resume` 应该回到的目录；`cwd_last` 是模型中途切换后的目录，仅用于展示。缺失时用 `history.jsonl` 按 `sessionId` 反查；仍缺失则 `NULL`，前端显示「路径未知」。
 - **title**：最后一条 `ai-title` 非空 → `ai`；否则首条真人提问前 80 字 → `first_prompt`；否则 `sessionId` 前 8 位 → `fallback`。
 - **首条真人提问**：第一条 `type=user`、非 `isMeta`、含非空 text、且不以 `/` 开头的文本。
 - **created_at / updated_at**：所有 `user`/`assistant` 记录的最小 / 最大 `timestamp`。
@@ -179,16 +180,17 @@ CREATE VIRTUAL TABLE messages_fts USING fts5(
 
 ### Resume
 
-1. 校验 `sessionId` 存在于索引，取 `cwd`。
+1. 校验 `sessionId` 存在于索引，取 `cwd_initial`（缺失时回退 `cwd_last` / `project_dir`）。
 2. `dryRun=true` 只返回命令，不启动进程（供测试使用）。
-3. Windows：优先 `wt.exe -d <cwd> cmd /k claude --resume <id>`，失败退回 `cmd /c start ...`，均失败则返回 `copy`。
+3. Windows：优先 `wt.exe -d <cwd_initial> cmd /k claude --resume <id> --dangerously-skip-permissions`，失败退回 `cmd /c start ...`，均失败则返回 `copy`。
 4. 非 Windows：返回 `copy`，由前端复制命令。
 5. 启动子进程前剔除 `CLAUDE_CODE_CHILD_SESSION`、`CLAUDECODE`、`CLAUDE_CODE_SESSION_ID` 等继承标记，避免新会话被识别为嵌套会话而关闭转录保存。
 
 ## 前端
 
 - 单页应用，无构建步骤，无外部字体/CDN。
-- 左侧为按路径分段的树；选中节点筛选子树，叶子点击打开会话。
+- 左侧为按启动目录分段的树；选中节点筛选子树，叶子点击打开会话。
+- 会话卡片和预览同时显示「启动目录」与「最后 cwd」；目录切换时给出标记。
 - 搜索防抖 250ms；命中后打开预览并滚动到对应消息。
 - 预览使用右侧抽屉，分页加载，thinking / 工具块折叠，图片内联。
 - 服务器不可达时显示离线横幅并每 3 秒自动重连。

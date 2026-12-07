@@ -83,7 +83,8 @@ class ParseMetadataTests(IndexerTestCase):
         parsed = self._parse()
 
         self.assertEqual(parsed.session_id, SESSION_ID)
-        self.assertEqual(parsed.cwd, "F:\\demo")
+        self.assertEqual(parsed.cwd_initial, "F:\\demo")
+        self.assertEqual(parsed.cwd_last, "F:\\demo")
         self.assertEqual(parsed.title, "Noto CJK 字体安装")
         self.assertEqual(parsed.title_source, "ai")
         self.assertEqual(parsed.first_prompt, "帮我安装字体并重新编译 PDF")
@@ -95,6 +96,22 @@ class ParseMetadataTests(IndexerTestCase):
         self.assertFalse(parsed.is_empty)
         self.assertEqual(parsed.bad_lines, 0)
         self.assertGreater(parsed.file_size, 0)
+
+    def test_tracks_initial_and_last_cwd_separately(self):
+        write_jsonl(self.session_file, [
+            user_record("从 F:\\start 开始", cwd="F:\\start"),
+            assistant_record([{"type": "text", "text": "好"}], cwd="F:\\start"),
+            user_record("切换目录", cwd="F:\\other",
+                        ts="2026-11-20T10:01:00.000Z"),
+            assistant_record([{"type": "text", "text": "已切换"}],
+                             cwd="F:\\other",
+                             ts="2026-11-20T10:01:05.000Z"),
+        ])
+
+        parsed = self._parse()
+
+        self.assertEqual(parsed.cwd_initial, "F:\\start")
+        self.assertEqual(parsed.cwd_last, "F:\\other")
 
 
 class NormalizationTests(IndexerTestCase):
@@ -190,6 +207,8 @@ class SearchAndReadTests(IndexerTestCase):
 
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["sessionId"], SESSION_ID)
+        self.assertEqual(results[0]["cwd"], "F:\\demo")
+        self.assertEqual(results[0]["cwdLast"], "F:\\demo")
         self.assertGreaterEqual(results[0]["matchCount"], 2)
         snippets = " ".join(hit["snippet"] for hit in results[0]["hits"])
         self.assertIn("<mark>字体</mark>", snippets)
@@ -229,6 +248,8 @@ class SearchAndReadTests(IndexerTestCase):
         self.assertEqual(page["total"], 6)
         self.assertEqual([m["ordinal"] for m in page["messages"]], [1, 2])
         self.assertEqual(page["messages"][0]["role"], "assistant")
+        self.assertEqual(page["session"]["cwdInitial"], "F:\\demo")
+        self.assertEqual(page["session"]["cwdLast"], "F:\\demo")
         self.assertIsNone(indexer.get_session(db, "missing", 0, 10))
 
     def test_delete_moves_session_file_to_trash_and_removes_index(self):
@@ -269,6 +290,8 @@ class ScanTests(IndexerTestCase):
         self.assertEqual(folder["sessions"][0]["title"], "第一版问题")
         self.assertEqual(folder["sessions"][0]["titleSource"], "first_prompt")
         self.assertEqual(folder["sessions"][0]["cwd"], "F:\\demo")
+        self.assertEqual(folder["sessions"][0]["cwdInitial"], "F:\\demo")
+        self.assertEqual(folder["sessions"][0]["cwdLast"], "F:\\demo")
         self.assertEqual(folder["sessions"][0]["projectDir"], "F--demo")
         self.assertEqual(folder["sessions"][0]["messageCount"], 2)
 
@@ -294,6 +317,30 @@ class ScanTests(IndexerTestCase):
         self.assertEqual(session["title"], "第二版标题")
         self.assertEqual(session["titleSource"], "ai")
         self.assertEqual(session["userMsgs"], 2)
+
+    def test_tree_groups_by_initial_cwd_and_exposes_last_cwd(self):
+        import indexer
+
+        write_jsonl(self.session_file, [
+            user_record("从 start 开始", cwd="F:\\start"),
+            assistant_record([{"type": "text", "text": "好"}], cwd="F:\\start"),
+            user_record("切换目录", cwd="F:\\other",
+                        ts="2026-11-20T10:01:00.000Z"),
+            assistant_record([{"type": "text", "text": "已切换"}],
+                             cwd="F:\\other",
+                             ts="2026-11-20T10:01:05.000Z"),
+        ])
+        db = self._db()
+        indexer.scan(db, self.projects)
+
+        tree = indexer.get_tree(db)
+
+        self.assertEqual(len(tree["folders"]), 1)
+        folder = tree["folders"][0]
+        self.assertEqual(folder["path"], "F:\\start")
+        session = folder["sessions"][0]
+        self.assertEqual(session["cwdInitial"], "F:\\start")
+        self.assertEqual(session["cwdLast"], "F:\\other")
 
     def test_scan_removes_sessions_whose_files_disappeared(self):
         import indexer
@@ -334,7 +381,8 @@ class FallbackTests(IndexerTestCase):
         parsed = indexer.parse_session_file(
             self.session_file, "F--demo", {SESSION_ID: "E:\\real\\folder"})
 
-        self.assertEqual(parsed.cwd, "E:\\real\\folder")
+        self.assertEqual(parsed.cwd_initial, "E:\\real\\folder")
+        self.assertEqual(parsed.cwd_last, "E:\\real\\folder")
 
 
 if __name__ == "__main__":

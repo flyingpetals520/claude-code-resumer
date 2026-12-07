@@ -19,7 +19,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(
   session_id      TEXT PRIMARY KEY,
   project_dir     TEXT NOT NULL,
-  cwd             TEXT,
+  cwd_initial     TEXT,
+  cwd_last        TEXT,
   title           TEXT NOT NULL,
   title_source    TEXT NOT NULL,
   first_prompt    TEXT,
@@ -70,7 +71,9 @@ SEARCHABLE_KINDS = ("text", "tool_use", "tool_result")
 def _create_schema(db: sqlite3.Connection) -> None:
     db.executescript(SCHEMA)
     columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
-    if "message_count" not in columns:
+    if ("message_count" not in columns
+            or "cwd_initial" not in columns
+            or "cwd_last" not in columns):
         # The index is disposable: rebuild the tables when the schema evolves.
         db.executescript(
             "DROP TABLE IF EXISTS messages_fts;"
@@ -138,15 +141,16 @@ def _store_session(db, parsed: ParsedSession, file_path: str) -> None:
     _delete_session_rows(db, parsed.session_id)
     db.execute(
         """INSERT INTO sessions(
-            session_id, project_dir, cwd, title, title_source, first_prompt,
-            created_at, updated_at, file_path, file_size, file_mtime,
+            session_id, project_dir, cwd_initial, cwd_last, title, title_source,
+            first_prompt, created_at, updated_at, file_path, file_size, file_mtime,
             user_msgs, assistant_msgs, message_count, has_images, model,
             is_empty, bad_lines, indexed_at)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (
-            parsed.session_id, parsed.project_dir, parsed.cwd, parsed.title,
-            parsed.title_source, parsed.first_prompt, parsed.created_at,
-            parsed.updated_at, file_path, parsed.file_size, parsed.file_mtime,
+            parsed.session_id, parsed.project_dir, parsed.cwd_initial,
+            parsed.cwd_last, parsed.title, parsed.title_source,
+            parsed.first_prompt, parsed.created_at, parsed.updated_at,
+            file_path, parsed.file_size, parsed.file_mtime,
             parsed.user_msgs, parsed.assistant_msgs, len(parsed.messages),
             int(parsed.has_images), parsed.model, int(parsed.is_empty),
             parsed.bad_lines,
@@ -232,10 +236,14 @@ def scan(db, projects_dir, history_path=None, on_progress=None) -> dict:
 
 
 def _session_to_dict(row) -> dict:
+    initial = row["cwd_initial"]
+    last = row["cwd_last"] or initial
     return {
         "id": row["session_id"],
         "title": row["title"],
-        "cwd": row["cwd"],
+        "cwd": initial,
+        "cwdInitial": initial,
+        "cwdLast": last,
         "projectDir": row["project_dir"],
         "titleSource": row["title_source"],
         "firstPrompt": row["first_prompt"],
@@ -259,13 +267,13 @@ def get_tree(db) -> dict:
     folders = {}
     total_size = 0
     for row in rows:
-        path = row["cwd"] or row["project_dir"]
+        path = row["cwd_initial"] or row["project_dir"]
         folder = folders.get(path)
         if folder is None:
             folder = folders[path] = {
                 "key": path,
                 "path": path,
-                "pathKnown": row["cwd"] is not None,
+                "pathKnown": row["cwd_initial"] is not None,
                 "lastActivity": None,
                 "totalSize": 0,
                 "sessions": [],
@@ -366,7 +374,7 @@ def search(db, query: str, per_session: int = 3, max_sessions: int = 50) -> list
 
     placeholders = ",".join("?" for _ in order)
     meta_rows = db.execute(
-        f"SELECT session_id, title, cwd, project_dir, updated_at "
+        f"SELECT session_id, title, cwd_initial, cwd_last, project_dir, updated_at "
         f"FROM sessions WHERE session_id IN ({placeholders})",
         order,
     ).fetchall()
@@ -380,7 +388,9 @@ def search(db, query: str, per_session: int = 3, max_sessions: int = 50) -> list
         results.append({
             "sessionId": sid,
             "title": row["title"],
-            "cwd": row["cwd"],
+            "cwd": row["cwd_initial"],
+            "cwdInitial": row["cwd_initial"],
+            "cwdLast": row["cwd_last"] or row["cwd_initial"],
             "projectDir": row["project_dir"],
             "updatedAt": row["updated_at"],
             "matchCount": grouped[sid]["matchCount"],
@@ -456,7 +466,8 @@ def delete_session(db, session_id: str, trash_dir):
 class ParsedSession:
     session_id: str
     project_dir: str
-    cwd: str | None
+    cwd_initial: str | None
+    cwd_last: str | None
     title: str
     title_source: str
     first_prompt: str | None
@@ -593,7 +604,8 @@ def parse_session_file(path, project_dir: str, history_map: dict | None = None) 
     path = Path(path)
     stat = path.stat()
     session_id = path.stem
-    cwd = None
+    cwd_initial = None
+    cwd_last = None
     last_title = None
     first_prompt = None
     created_at = None
@@ -632,7 +644,10 @@ def parse_session_file(path, project_dir: str, history_map: dict | None = None) 
             if sid:
                 session_id = sid
             if record.get("cwd"):
-                cwd = record["cwd"]
+                cwd_value = record["cwd"]
+                if cwd_initial is None:
+                    cwd_initial = cwd_value
+                cwd_last = cwd_value
             ts = record.get("timestamp")
             if ts:
                 if created_at is None or ts < created_at:
@@ -664,8 +679,12 @@ def parse_session_file(path, project_dir: str, history_map: dict | None = None) 
             images.extend(record_images)
             has_images = has_images or record_has_images
 
-    if cwd is None and history_map:
-        cwd = history_map.get(session_id)
+    if cwd_initial is None:
+        cwd_initial = cwd_last
+        if cwd_initial is None and history_map:
+            cwd_initial = history_map.get(session_id)
+    if cwd_last is None:
+        cwd_last = cwd_initial
 
     if last_title:
         title, title_source = last_title, "ai"
@@ -677,7 +696,8 @@ def parse_session_file(path, project_dir: str, history_map: dict | None = None) 
     return ParsedSession(
         session_id=session_id,
         project_dir=project_dir,
-        cwd=cwd,
+        cwd_initial=cwd_initial,
+        cwd_last=cwd_last,
         title=title,
         title_source=title_source,
         first_prompt=first_prompt,
