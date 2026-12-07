@@ -190,6 +190,9 @@ button { cursor: pointer; }
 }
 .btn-primary:hover { background: var(--accent); }
 
+.btn-warn-ghost { color: var(--warning); border-color: var(--border); }
+.btn-warn-ghost:hover { background: rgba(227, 179, 65, 0.12); border-color: var(--warning); }
+
 .btn-danger-ghost { color: var(--danger); border-color: var(--border); }
 .btn-danger-ghost:hover { background: var(--danger-soft); border-color: var(--danger); }
 
