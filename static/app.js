@@ -615,12 +615,17 @@ function sessionCard(session, folder) {
       }, "预览"),
       h("button", {
         class: "btn btn-primary", type: "button",
-        title: "在新终端中运行 claude --resume … --dangerously-skip-permissions（全允许）",
-        onclick: (event) => resumeSession(session, event.currentTarget),
+        title: "按上次会话状态 Resume（不加额外参数）",
+        onclick: (event) => resumeSession(session, event.currentTarget, false),
       }, icon("play"), "Resume"),
       h("button", {
-        class: "btn btn-ghost", type: "button", title: "复制 resume 命令",
-        onclick: () => copyResume(session, paths.initial),
+        class: "btn btn-warn-ghost", type: "button",
+        title: "以 --dangerously-skip-permissions 全允许模式 Resume（跳过权限确认）",
+        onclick: (event) => resumeSession(session, event.currentTarget, true),
+      }, "全允许"),
+      h("button", {
+        class: "btn btn-ghost", type: "button", title: "复制默认 resume 命令",
+        onclick: () => copyResume(session, paths.initial, false),
       }, icon("copy"), "复制"),
       h("button", {
         class: "btn btn-danger-ghost", type: "button", title: "删除会话",
@@ -796,17 +801,22 @@ function renderDrawer() {
     }),
     h("div", {
       class: "drawer-note",
-      text: "Resume 使用 --dangerously-skip-permissions（全允许模式）",
+      text: "默认沿用上次会话的权限状态；点「全允许」才会加 --dangerously-skip-permissions。",
     }),
     h("div", { class: "drawer-actions" },
       h("button", {
         class: "btn btn-primary", type: "button",
-        title: "以全允许模式 Resume",
-        onclick: (event) => resumeSession(session, event.currentTarget),
+        title: "按上次会话状态 Resume（不加额外参数）",
+        onclick: (event) => resumeSession(session, event.currentTarget, false),
       }, icon("play"), "Resume"),
       h("button", {
+        class: "btn btn-warn-ghost", type: "button",
+        title: "以 --dangerously-skip-permissions 全允许模式 Resume（跳过权限确认）",
+        onclick: (event) => resumeSession(session, event.currentTarget, true),
+      }, "全允许"),
+      h("button", {
         class: "btn btn-ghost", type: "button",
-        onclick: () => copyResume(session, paths.initial),
+        onclick: () => copyResume(session, paths.initial, false),
       }, icon("copy"), "复制命令"),
     ),
   );
@@ -916,12 +926,15 @@ function closeDrawer() {
 
 /* ---------- actions ---------- */
 
-async function resumeSession(session, button) {
+async function resumeSession(session, button, fullPermission = false) {
   if (button) button.disabled = true;
   try {
     const result = await api("/api/resume", {
       method: "POST",
-      body: { sessionId: session.id },
+      body: {
+        sessionId: session.id,
+        fullPermission: Boolean(fullPermission),
+      },
     });
     if (result.ok) {
       toast(`已在终端中启动：${result.command}`, "success");
@@ -939,8 +952,9 @@ async function resumeSession(session, button) {
   }
 }
 
-async function copyResume(session, cwd) {
-  const command = `cd /d "${cwd || ""}" && claude --resume ${session.id} --dangerously-skip-permissions`;
+async function copyResume(session, cwd, fullPermission = false) {
+  let command = `cd /d "${cwd || ""}" && claude --resume ${session.id}`;
+  if (fullPermission) command += " --dangerously-skip-permissions";
   const ok = await copyText(command);
   toast(ok ? `已复制：${command}` : "复制失败", ok ? "success" : "error");
 }

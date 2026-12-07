@@ -63,27 +63,33 @@ def build_launch_env(environ=None) -> dict:
     }
 
 
-def build_resume_command(cwd: str, session_id: str) -> str:
+def build_resume_command(cwd: str, session_id: str,
+                         full_permission: bool = False) -> str:
     prefix = "cd /d " if os.name == "nt" else "cd "
-    return (f'{prefix}"{cwd}" && claude --resume {session_id} '
-            f'--dangerously-skip-permissions')
+    command = f'{prefix}"{cwd}" && claude --resume {session_id}'
+    if full_permission:
+        command += " --dangerously-skip-permissions"
+    return command
 
 
-def launch_resume_terminal(cwd: str, session_id: str) -> tuple[str, str]:
+def launch_resume_terminal(cwd: str, session_id: str,
+                           full_permission: bool = False) -> tuple[str, str]:
     """Open a terminal resuming the session. Returns (method, copy_command).
 
     Methods: "wt" (Windows Terminal), "cmd" (cmd.exe fallback),
     or "copy" when the caller should copy the command manually.
     """
-    command = build_resume_command(cwd, session_id)
+    command = build_resume_command(cwd, session_id, full_permission)
     if os.name != "nt":
         return "copy", command
 
+    resume_args = f"claude --resume {session_id}"
+    if full_permission:
+        resume_args += " --dangerously-skip-permissions"
     launch_env = build_launch_env()
     try:
         subprocess.Popen(
-            ["wt.exe", "-d", cwd, "cmd", "/k",
-             f"claude --resume {session_id} --dangerously-skip-permissions"],
+            ["wt.exe", "-d", cwd, "cmd", "/k", resume_args],
             creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
             close_fds=True,
             env=launch_env,
@@ -367,7 +373,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
 
         cwd = row["cwd_initial"] or row["cwd_last"] or row["project_dir"]
-        command = build_resume_command(cwd, session_id)
+        full_permission = bool(payload.get("fullPermission"))
+        command = build_resume_command(cwd, session_id, full_permission)
 
         if payload.get("dryRun"):
             self._send_json(200, {"ok": True, "method": "dry-run",
@@ -380,7 +387,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             })
             return
 
-        method, command = launch_resume_terminal(cwd, session_id)
+        method, command = launch_resume_terminal(cwd, session_id,
+                                                 full_permission)
         self._send_json(200, {"ok": method != "copy", "method": method,
                               "command": command})
 

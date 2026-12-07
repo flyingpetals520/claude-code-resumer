@@ -142,10 +142,21 @@ class ActionApiTests(ApiTestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["method"], "dry-run")
         self.assertIn("claude --resume " + SESSION_ID, result["command"])
-        self.assertIn("--dangerously-skip-permissions", result["command"])
+        self.assertNotIn("--dangerously-skip-permissions", result["command"])
         # Resume must use the initial cwd, not the model's later cwd.
         self.assertIn('"F:\\demo"', result["command"])
         self.assertNotIn('"F:\\demo\\sub"', result["command"])
+
+    def test_resume_dry_run_full_permission_is_opt_in(self):
+        result = self.post_json("/api/resume", {
+            "sessionId": SESSION_ID,
+            "dryRun": True,
+            "fullPermission": True,
+        })
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["method"], "dry-run")
+        self.assertIn("--dangerously-skip-permissions", result["command"])
+        self.assertIn('"F:\\demo"', result["command"])
 
     def test_resume_unknown_session_returns_404(self):
         with self.assertRaises(urllib.error.HTTPError) as ctx:
@@ -181,6 +192,13 @@ class ActionApiTests(ApiTestCase):
 
 
 class LaunchTerminalTests(unittest.TestCase):
+    def test_build_resume_command_default_and_full(self):
+        default = server.build_resume_command(r"F:\demo", "sid-123")
+        full = server.build_resume_command(r"F:\demo", "sid-123",
+                                           full_permission=True)
+        self.assertNotIn("--dangerously-skip-permissions", default)
+        self.assertIn("--dangerously-skip-permissions", full)
+
     def test_non_windows_returns_copy_without_spawning(self):
         from unittest import mock
         with mock.patch("server.os.name", "posix"), \
@@ -188,8 +206,18 @@ class LaunchTerminalTests(unittest.TestCase):
             method, command = server.launch_resume_terminal("/home/me/project", "sid-123")
         self.assertEqual(method, "copy")
         self.assertIn("claude --resume sid-123", command)
-        self.assertIn("--dangerously-skip-permissions", command)
+        self.assertNotIn("--dangerously-skip-permissions", command)
         self.assertFalse(command.startswith("cd /d"))
+        popen.assert_not_called()
+
+    def test_non_windows_full_permission_adds_flag(self):
+        from unittest import mock
+        with mock.patch("server.os.name", "posix"), \
+                mock.patch("server.subprocess.Popen") as popen:
+            method, command = server.launch_resume_terminal(
+                "/home/me/project", "sid-123", full_permission=True)
+        self.assertEqual(method, "copy")
+        self.assertIn("--dangerously-skip-permissions", command)
         popen.assert_not_called()
 
     def test_windows_prefers_windows_terminal(self):
@@ -201,8 +229,18 @@ class LaunchTerminalTests(unittest.TestCase):
         args, kwargs = popen.call_args
         self.assertEqual(args[0][0], "wt.exe")
         self.assertIn("sid-123", " ".join(args[0]))
-        self.assertIn("--dangerously-skip-permissions", " ".join(args[0]))
+        self.assertNotIn("--dangerously-skip-permissions", " ".join(args[0]))
         self.assertNotIn("CLAUDE_CODE_CHILD_SESSION", kwargs["env"])
+
+    def test_windows_prefers_windows_terminal_full_permission(self):
+        from unittest import mock
+        with mock.patch("server.os.name", "nt"), \
+                mock.patch("server.subprocess.Popen") as popen:
+            method, command = server.launch_resume_terminal(
+                r"F:\demo", "sid-123", full_permission=True)
+        self.assertEqual(method, "wt")
+        args, kwargs = popen.call_args
+        self.assertIn("--dangerously-skip-permissions", " ".join(args[0]))
 
     def test_windows_falls_back_to_cmd_when_wt_missing(self):
         from unittest import mock
@@ -221,7 +259,7 @@ class LaunchTerminalTests(unittest.TestCase):
         self.assertEqual(method, "cmd")
         self.assertEqual(len(calls), 2)
         self.assertIn("claude --resume sid-123", command)
-        self.assertIn("--dangerously-skip-permissions", command)
+        self.assertNotIn("--dangerously-skip-permissions", command)
 
 
 class LaunchEnvTests(unittest.TestCase):

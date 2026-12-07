@@ -168,7 +168,7 @@ CREATE VIRTUAL TABLE messages_fts USING fts5(
 | GET | `/api/session/<id>?offset=&limit=` | 会话元数据 + 分页消息 |
 | GET | `/api/image/<id>/<ordinal>` | 图片二进制 |
 | GET | `/api/search?q=` | 全文搜索 |
-| POST | `/api/resume` | `{sessionId, dryRun?}`，拉起终端 |
+| POST | `/api/resume` | `{sessionId, dryRun?, fullPermission?}`，拉起终端 |
 | POST | `/api/session/<id>/delete` | 移入 `trash/` |
 
 ### 安全边界
@@ -182,15 +182,17 @@ CREATE VIRTUAL TABLE messages_fts USING fts5(
 
 1. 校验 `sessionId` 存在于索引，取 `cwd_initial`（缺失时回退 `cwd_last` / `project_dir`）。
 2. `dryRun=true` 只返回命令，不启动进程（供测试使用）。
-3. Windows：优先 `wt.exe -d <cwd_initial> cmd /k claude --resume <id> --dangerously-skip-permissions`，失败退回 `cmd /c start ...`，均失败则返回 `copy`。
-4. 非 Windows：返回 `copy`，由前端复制命令。
-5. 启动子进程前剔除 `CLAUDE_CODE_CHILD_SESSION`、`CLAUDECODE`、`CLAUDE_CODE_SESSION_ID` 等继承标记，避免新会话被识别为嵌套会话而关闭转录保存。
+3. 默认命令为 `claude --resume <id>`，沿用上次会话的权限状态；只有 `fullPermission=true` 时才追加 `--dangerously-skip-permissions`。
+4. Windows：优先 `wt.exe -d <cwd_initial> cmd /k <resume command>`，失败退回 `cmd /c start ...`，均失败则返回 `copy`。
+5. 非 Windows：返回 `copy`，由前端复制命令。
+6. 启动子进程前剔除 `CLAUDE_CODE_CHILD_SESSION`、`CLAUDECODE`、`CLAUDE_CODE_SESSION_ID` 等继承标记，避免新会话被识别为嵌套会话而关闭转录保存。
 
 ## 前端
 
 - 单页应用，无构建步骤，无外部字体/CDN。
 - 左侧为按启动目录分段的树；选中节点筛选子树，叶子点击打开会话。
 - 会话卡片和预览同时显示「启动目录」与「最后 cwd」；目录切换时给出标记。
+- Resume 默认不加额外参数；「全允许」按钮作为显式选项追加 `--dangerously-skip-permissions`。
 - 搜索防抖 250ms；命中后打开预览并滚动到对应消息。
 - 预览使用右侧抽屉，分页加载，thinking / 工具块折叠，图片内联。
 - 服务器不可达时显示离线横幅并每 3 秒自动重连。
